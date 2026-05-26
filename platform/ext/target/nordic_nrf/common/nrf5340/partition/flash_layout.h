@@ -18,31 +18,22 @@
 #ifndef __FLASH_LAYOUT_H__
 #define __FLASH_LAYOUT_H__
 
-/* Flash layout on NRF5340 Application MCU with BL2:
+/* Flash layout on NRF5340 Application MCU — two-stage boot (BL1 → BL2 → TF-M):
  *
- * 0x0000_0000 BL2 - MCUBoot (64 KB)
- * 0x0001_0000 Primary image area (448 KB):
- *    0x0001_0000 Secure     image primary (256 KB)
- *    0x0005_0000 Non-secure image primary (192 KB)
- * 0x0008_0000 Secondary image area (448 KB):
- *    0x0008_0000 Secure     image secondary (256 KB)
- *    0x000c_0000 Non-secure image secondary (192 KB)
- * 0x000f_0000 Protected Storage Area (16 KB)
- * 0x000f_4000 Internal Trusted Storage Area (8 KB)
- * 0x000f_6000 OTP / NV counters area (8 KB)
- * 0x000f_8000 Non-secure storage, used when built with NRF_NS_STORAGE=ON,
- *             otherwise unused (32 KB)
- *
- * Flash layout on NRF5340 Application MCU without BL2:
- *
- * 0x0000_0000 Primary image area (960 KB):
- *    0x0000_0000 Secure     image primary (480 KB)
- *    0x0007_8000 Non-secure image primary (480 KB)
- * 0x000f_0000 Protected Storage Area (16 KB)
- * 0x000f_4000 Internal Trusted Storage Area (8 KB)
- * 0x000f_6000 OTP / NV counters area (8 KB)
- * 0x000f_8000 Non-secure storage, used when built with NRF_NS_STORAGE=ON,
- *             otherwise unused (32 KB)
+ * 0x0000_0000  BL1  - Immutable MCUboot (48 KB) — SPU-locked after provisioning
+ * 0x0000_C000  BL2 slot 0 header  (1 KB MCUboot image header)
+ * 0x0000_C400  BL2  - TF-M MCUboot fork; code starts here (∼63 KB)
+ * 0x0001_C000  BL2 slot 1 / upgrade slot (64 KB)
+ * 0x0002_C000  Primary image area (384 KB):
+ *    0x0002_C000  Secure     image primary (256 KB)
+ *    0x0006_C000  Non-secure image primary (128 KB)
+ * 0x0008_C000  Secondary image area (384 KB):
+ *    0x0008_C000  Secure     image secondary (256 KB)
+ *    0x000C_C000  Non-secure image secondary (128 KB)
+ * 0x000E_C000  Protected Storage Area (16 KB)
+ * 0x000F_0000  Internal Trusted Storage Area (8 KB)
+ * 0x000F_2000  OTP / NV counters area (16 KB)
+ * 0x000F_6000  (spare — 40 KB)
  */
 
 /* This header file is included from linker scatter file as well, where only a
@@ -59,7 +50,7 @@
 #define FLASH_NS_PARTITION_SIZE               (0x28000)       /* NS partition: 160 kB*/
 #else
 #define FLASH_S_PARTITION_SIZE                (0x40000)       /* S partition: 256 kB*/
-#define FLASH_NS_PARTITION_SIZE               (0x30000)       /* NS partition: 192 kB*/
+#define FLASH_NS_PARTITION_SIZE               (0x20000)       /* NS partition: 128 kB*/
 #endif
 
 #if (FLASH_S_PARTITION_SIZE > FLASH_NS_PARTITION_SIZE)
@@ -76,19 +67,32 @@
 /* Flash layout info for BL2 bootloader */
 #define FLASH_BASE_ADDRESS                  (0x00000000)
 
+/* BL1: 48 KiB immutable MCUboot at 0x0 (SPU-protected after provisioning).
+ * TF-M does not manage BL1; these defines are informational only. */
+#define FLASH_AREA_BL1_OFFSET               (0x00000)
+#define FLASH_AREA_BL1_SIZE                 (0x0C000)  /* 48 KB */
+
+/* BL2 (TF-M MCUboot fork) occupies a 64 KB slot managed by BL1.
+ * Slot0 starts at 0xC000; the 0x400-byte MCUboot header precedes BL2 code.
+ * BL2 is linked to run from 0xC400 so that BL1 can jump into it correctly. */
+#define FLASH_AREA_BL2_OFFSET               (0x0C400)   /* BL2 code link address */
+#define FLASH_AREA_BL2_SIZE                 (0x0FC00)   /* ~63 KB (64 KB slot minus 1 KB header) */
+
+/* BL2 header size (MCUboot image header prepended by BL1 signing tool) */
+#ifndef BL2_HEADER_SIZE
+#define BL2_HEADER_SIZE                     (0x400)
+#endif
 
 /* Offset and size definitions of the flash partitions that are handled by the
  * bootloader. The image swapping is done between IMAGE_PRIMARY and
  * IMAGE_SECONDARY, SCRATCH is used as a temporary storage during image
  * swapping.
  */
-#define FLASH_AREA_BL2_OFFSET      (0x0)
-#define FLASH_AREA_BL2_SIZE        (0x10000) /* 64 KB */
 
 #if !defined(MCUBOOT_IMAGE_NUMBER) || (MCUBOOT_IMAGE_NUMBER == 1)
 /* Secure + Non-secure image primary slot */
 #define FLASH_AREA_0_ID            (1)
-#define FLASH_AREA_0_OFFSET        (FLASH_AREA_BL2_OFFSET + FLASH_AREA_BL2_SIZE)
+#define FLASH_AREA_0_OFFSET        (0x2C000)   /* after BL1 + BL2 slot0 + BL2 slot1 */
 #define FLASH_AREA_0_SIZE          (FLASH_S_PARTITION_SIZE + \
                                     FLASH_NS_PARTITION_SIZE)
 /* Secure + Non-secure secondary slot */
@@ -109,7 +113,7 @@
 #elif (MCUBOOT_IMAGE_NUMBER == 2)
 /* Secure image primary slot */
 #define FLASH_AREA_0_ID            (1)
-#define FLASH_AREA_0_OFFSET        (FLASH_AREA_BL2_OFFSET + FLASH_AREA_BL2_SIZE)
+#define FLASH_AREA_0_OFFSET        (0x2C000)   /* after BL1 + BL2 slot0 + BL2 slot1 */
 #define FLASH_AREA_0_SIZE          (FLASH_S_PARTITION_SIZE)
 /* Non-secure image primary slot */
 #define FLASH_AREA_1_ID            (FLASH_AREA_0_ID + 1)
